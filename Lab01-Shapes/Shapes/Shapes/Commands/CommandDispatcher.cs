@@ -17,8 +17,6 @@ public class CommandDispatcher(TextWriter output)
     public void Dispatch(string line)
     {
         if (string.IsNullOrWhiteSpace(line)) return;
-        line = line.TrimStart('\uFEFF');
-        if (string.IsNullOrWhiteSpace(line)) return;
 
         int spaceIndex = line.IndexOf(' ');
 

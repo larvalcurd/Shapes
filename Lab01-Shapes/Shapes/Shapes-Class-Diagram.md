@@ -1,9 +1,9 @@
 # UML Диаграмма классов проекта Shapes
 
-Данный документ содержит актуальную архитектуру проекта:
+Данный документ содержит актуальную архитектуру проекта (Задание 4 — типизированные события и сигналы):
 1. **Каноническую схему паттерна «Стратегия» (Strategy, GoF)** и её проекцию на кодовую базу.
-2. **Каноническую схему паттерна «Наблюдатель» (Observer, GoF)** и её проекцию на кодовую базу.
-3. **Полную диаграмму рабочих классов (Production)** — структура работающей системы с учетом разделения на слои и подсистемы.
+2. **Каноническую схему паттерна «Наблюдатель» (Observer, GoF / Signals & Slots)** и её проекцию на кодовую базу.
+3. **Полную диаграмму рабочих классов (Production)** — структура работающей системы с разделением на слои и подсистемы.
 4. **Диаграмму тестов и моков (Tests & Mocks)** — модульное тестирование и тестовые дублёры.
 
 ---
@@ -51,48 +51,60 @@ classDiagram
 
 ---
 
-## 2. Паттерн проектирования «Наблюдатель» (Observer, GoF)
+## 2. Паттерн проектирования «Наблюдатель» (Observer / Signals & Slots)
 
-### 2.1. Абстрактная схема паттерна (в общем виде)
+### 2.1. Схема механизма сигналов и слотов
 
 ```mermaid
 classDiagram
     direction LR
 
-    class Subject {
-        -List~Observer~ _observers
-        +Attach(Observer o) void
-        +Detach(Observer o) void
-        +Notify() void
+    class Signal~TArgs~ {
+        -ListenerList~Action~TArgs~~ _handlers
+        +Connect(Action~TArgs~ handler) Subscription
+        +Raise(TArgs args) void
+        +Dispose() void
     }
 
-    class Observer {
-        <<interface>>
-        +Update() void
+    class ListenerList~T~ {
+        -List~Tuple~T_long~~ _listeners
+        -HashSet~long~ _activeIds
+        +Subscribe(T listener) Subscription
+        +Notify(Action~T~ invoke) void
+        +Dispose() void
     }
 
-    class ConcreteObserver {
-        -ConcreteSubject _subject
-        +Update() void
+    class Subscription {
+        -Action _unsubscribe
+        +Take() Subscription
+        +Dispose() void
     }
 
-    Subject o-- "0..*" Observer : notifies
-    Observer <|.. ConcreteObserver
-    ConcreteObserver ..> Subject : observes
+    class Slot {
+        <<delegate Action>>
+        +Invoke(TArgs args) void
+    }
+
+    Signal o-- "1" ListenerList~T~ : wraps
+    ListenerList ..> Subscription : creates
+    Signal ..> Slot : notifies
 ```
 
-### 2.2. Проекция на кодовую базу Shapes (Двойная роль Picture)
+### 2.2. Проекция на кодовую базу Shapes (Задание 4)
 
-В проекте реализован двухуровневый Observer, где `Picture` выступает одновременно в двух ролях:
-1. **`Shape` (Subject) $\rightarrow$ `Picture` (Observer):** Картина подписывается на каждую входящую фигуру через `IShapeListener`. При вызове `shape.Move()` или смене цвета фигура уведомляет картину через `Picture.OnShapeChanged()`.
-2. **`Picture` (Subject) $\rightarrow$ `PictureLogger` (Observer):** Картина управляет подписчиками через `ListenerList<IPictureListener>` / `Subscription`. При любом изменении (добавление, удаление, изменение фигуры) картина транслирует событие внешним наблюдателям (консольному логгеру).
+В Задании 4 классический `IObserver` с универсальным `Update()` эволюционировал в **типизированные события (Signals & Slots)**:
+1. **`Shape` (Subject / Signal Emitter):** Содержит независимые сигналы `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет клиентам публичные методы подписки `SubscribeToMoved`, `SubscribeToColorChanged`, `SubscribeToGeometryChanged`.
+2. **`Picture` (Observer & Signal Emitter):** 
+   - **Observer для `Shape`:** При вызове `AddShape` картина подписывается на сигналы фигуры, сохраняя токены `Subscription` в `_shapeSubs`. При изменении фигуры `Picture` транслирует это в собственные сигналы. При `DeleteShape` подписки уничтожаются.
+   - **Subject / Signal Emitter для внешних подписчиков:** Предоставляет 5 раздельных точек подписки (`SubscribeToShapeAdded`, `SubscribeToShapeRemoved`, `SubscribeToShapeMoved`, `SubscribeToShapeColorChanged`, `SubscribeToShapeGeometryChanged`).
+3. **`PictureLogger` (Slot / Handler):** Не реализует жестких интерфейсов, а предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), передаваемые в качестве делегатов `Action<...>`.
 
-| Роль в паттерне GoF | Класс в проекте Shapes | Описание роли |
+| Элемент архитектуры | Реализация в проекте | Описание |
 |---|---|---|
-| **Subject 1** | `Shape` | Субъект первого уровня. Уведомляет слушателей при изменении координат, цвета или замене геометрии. |
-| **Observer 1 / Subject 2** | `Picture` | **Observer** для `Shape` (реализует `IShapeListener`) и **Subject** для внешних слушателей (управляет `ListenerList<IPictureListener>`). |
-| **Observer 2** | `PictureLogger` | Внешний консольный наблюдатель (реализует `IPictureListener`), логирующий состояние картины в `TextWriter`. |
-| **Subscription Token** | `Subscription` | RAII-токен подписки (`IDisposable`), позволяющий безопасно и автоматически отписываться при вызове `Dispose()`. |
+| **Сигналы (Signals)** | `Signal<T1>`, `Signal<T1, T2>`, `Signal<T1, T2, T3>` | Источники событий с методами `Connect` и `Raise`. |
+| **Слоты (Slots)** | Делегаты `Action<...>`, методы `PictureLogger` | Обработчики событий (лямбды, функции, методы классов). |
+| **Соединение (Connection)** | `Subscription` (`IDisposable`) | RAII-объект, управляющий временем жизни подписки с поддержкой семантики перемещения через `Take()`. |
+| **Диспетчер подписчиков** | `ListenerList<T>` | Безопасная рассылка со снимком (`snapshot`), защита от модификации списка на лету через `_activeIds`. |
 
 ---
 
@@ -105,8 +117,18 @@ classDiagram
     namespace Shapes_Core {
         class Picture {
             -List~Shape~ _shapes
-            -ListenerList~IPictureListener~ _listeners
+            -Signal~Shape~ _shapeAdded
+            -Signal~Shape~ _shapeRemoved
+            -Signal~Shape_double_double~ _shapeMoved
+            -Signal~Shape_Color_Color~ _shapeColorChanged
+            -Signal~Shape_IShapeGeometry~ _shapeGeometryChanged
+            -Dictionary~string_List_Subscription~~ _shapeSubs
             -bool _disposed
+            +SubscribeToShapeAdded(Action~Shape~ handler) Subscription
+            +SubscribeToShapeRemoved(Action~Shape~ handler) Subscription
+            +SubscribeToShapeMoved(Action~Shape_double_double~ handler) Subscription
+            +SubscribeToShapeColorChanged(Action~Shape_Color_Color~ handler) Subscription
+            +SubscribeToShapeGeometryChanged(Action~Shape_IShapeGeometry~ handler) Subscription
             +AddShape(Shape shape) void
             +GetShape(string id) Shape
             +DeleteShape(string id) void
@@ -114,10 +136,6 @@ classDiagram
             +GetShapes() IReadOnlyList~Shape~
             +MovePicture(double dx, double dy) void
             +DrawPicture(ICanvas canvas) void
-            +Subscribe(IPictureListener listener) Subscription
-            +AddListener(IPictureListener listener) void
-            +RemoveListener(IPictureListener listener) void
-            +OnShapeChanged(Shape shape) void
             +Dispose() void
         }
 
@@ -125,16 +143,25 @@ classDiagram
             +string Id
             +Color Color
             -IShapeGeometry _geometry
-            -ListenerList~IShapeListener~ _listeners
+            -Signal~Shape_double_double~ _moved
+            -Signal~Shape_Color_Color~ _colorChanged
+            -Signal~Shape_IShapeGeometry~ _geometryChanged
             +Move(double dx, double dy) void
             +Draw(ICanvas canvas) void
             +ReplaceGeometry(IShapeGeometry newGeometry) void
             +GetTypeName() string
             +GetParamsString() string
             +Clone(string newId) Shape
-            +Subscribe(IShapeListener listener) Subscription
-            +AddListener(IShapeListener listener) void
-            +RemoveListener(IShapeListener listener) void
+            +SubscribeToMoved(Action~Shape_double_double~ handler) Subscription
+            +SubscribeToColorChanged(Action~Shape_Color_Color~ handler) Subscription
+            +SubscribeToGeometryChanged(Action~Shape_IShapeGeometry~ handler) Subscription
+            +Dispose() void
+        }
+
+        class Signal~T1~ {
+            -ListenerList~Action~T1~~~ _handlers
+            +Connect(Action~T1~ handler) Subscription
+            +Raise(T1 a) void
             +Dispose() void
         }
 
@@ -155,25 +182,13 @@ classDiagram
     }
 
     namespace Shapes_Core_Listeners {
-        class IPictureListener {
-            <<interface>>
-            +OnPictureChanged(Picture picture) void
-        }
-
-        class IShapeListener {
-            <<interface>>
-            +OnShapeChanged(Shape shape) void
-        }
-
         class ListenerList~T~ {
-            -List~T_long~ _listeners
-            -Action~T~ _notifyAction
+            -List~Tuple~T_long~~ _listeners
+            -HashSet~long~ _activeIds
             -long _nextId
             -bool _disposed
             +Subscribe(T listener) Subscription
-            +Add(T listener) void
-            +Remove(T listener) void
-            +Notify() void
+            +Notify(Action~T~ invoke) void
             +Dispose() void
         }
 
@@ -240,7 +255,11 @@ classDiagram
     namespace Shapes_Observers {
         class PictureLogger {
             -TextWriter _output
-            +OnPictureChanged(Picture picture) void
+            +OnShapeAdded(Shape shape) void
+            +OnShapeRemoved(Shape shape) void
+            +OnShapeMoved(Shape shape, double dx, double dy) void
+            +OnShapeColorChanged(Shape shape, Color oldColor, Color newColor) void
+            +OnShapeGeometryChanged(Shape shape, IShapeGeometry oldGeometry) void
         }
     }
 
@@ -381,12 +400,20 @@ classDiagram
     IDisposable <|.. Shape
     IDisposable <|.. ListenerList~T~
     IDisposable <|.. Subscription
+    IDisposable <|.. Signal~T1~
 
-    %% Связи внутри Core (Композиция фигур и стратегии)
+    %% Связи внутри Core
     Picture "1" *-- "0..*" Shape
+    Picture *-- "5" Signal~T1~ : events
+    Picture ..> Subscription : manages
     Shape "1" *-- "1" IShapeGeometry
-    Shape ..> ICanvas : "uses"
-    Registry ..> IShapeGeometry : "creates"
+    Shape *-- "3" Signal~T1~ : events
+    Shape ..> ICanvas : uses
+    Registry ..> IShapeGeometry : creates
+
+    %% Реализация сигналов поверх ListenerList
+    Signal~T1~ *-- "1" ListenerList~T~
+    ListenerList~T~ ..> Subscription : creates
 
     %% Реализация стратегий геометрии
     IShapeGeometry <|.. LineGeometry
@@ -395,28 +422,14 @@ classDiagram
     IShapeGeometry <|.. TriangleGeometry
     IShapeGeometry <|.. TextGeometry
 
-    %% Зависимость геометрии от холста
-    IShapeGeometry ..> ICanvas : "uses"
-
-    %% Подсистема Observer: Picture как Observer за Shape
-    IShapeListener <|.. Picture : "implements"
-    Shape *-- "1" ListenerList~IShapeListener~
-    ListenerList~IShapeListener~ ..> IShapeListener : "notifies"
-
-    %% Подсистема Observer: Picture как Subject для внешних слушателей
-    Picture *-- "1" ListenerList~IPictureListener~
-    ListenerList~IPictureListener~ ..> IPictureListener : "notifies"
-    ListenerList~T~ ..> Subscription : "creates"
-    IPictureListener <|.. PictureLogger
-
     %% Связи внутри Gfx
     ICanvas <|.. SvgCanvas
     ICanvas <|.. ConsoleDebugCanvas
 
     %% Связи в слое Commands
     ColorParser ..> Color
-    CommandDispatcher --> ICommand : "registers 0..*"
-    ICommand ..> Picture : "operates on"
+    CommandDispatcher --> ICommand : registers 0..*
+    ICommand ..> Picture : operates on
 
     ICommand <|.. AddShapeCommand
     ICommand <|.. ChangeShapeCommand
@@ -429,16 +442,16 @@ classDiagram
     ICommand <|.. DrawPictureCommand
     ICommand <|.. ListCommand
 
-    AddShapeCommand ..> Registry : "uses"
-    ChangeShapeCommand ..> Registry : "uses"
-    DrawShapeCommand ..> ICanvas : "uses"
-    DrawPictureCommand ..> ICanvas : "uses"
+    AddShapeCommand ..> Registry : uses
+    ChangeShapeCommand ..> Registry : uses
+    DrawShapeCommand ..> ICanvas : uses
+    DrawPictureCommand ..> ICanvas : uses
 
     %% Связи в ShapesApp
-    Bootstrap ..> CommandDispatcher : "creates / configures"
-    Bootstrap ..> Registry : "configures"
-    Bootstrap ..> PictureLogger : "creates & attaches"
-    Program ..> Bootstrap : "calls"
+    Bootstrap ..> CommandDispatcher : creates & configures
+    Bootstrap ..> Registry : configures
+    Bootstrap ..> PictureLogger : attaches as slots
+    Program ..> Bootstrap : calls
 ```
 
 ---
@@ -450,42 +463,55 @@ classDiagram
     direction TB
 
     namespace Shapes_Tests {
-        class PictureTests {
-            +AddShape_DuplicateId_ThrowsInvalidOperationException() void
+        class PictureEventsTests {
+            +AddShape_WhenShapeIsAdded_HandlerCalledWithShape() void
+            +ShapeMoved_DoesNotCallShapeAddedHandler() void
+            +MoveShape_WhenShapeIsMoved_PassesCorrectArgumentsToHandler() void
+            +OneObject_SubscribedToMultipleEvents_EachHandlerReceivesItsOwnEvent() void
+            +Subscriptions_DisposingOneEventType_DoesNotAffectOtherEventTypes() void
+            +ShapeAdded_TwoSubscribers_BothHandlersCalledWithSameShape() void
+            +ShapeFromPicture_DirectColorChange_RaisesPictureEvent() void
+            +ShapeFromPicture_DirectMove_RaisesPictureMovedEvent() void
+            +ShapeFromPicture_DirectReplaceGeometry_RaisesPictureGeometryChangedEvent() void
         }
 
-        class ShapeTests {
-            +Move_ChangesCoordinates_GeometryReceivesCorrectDeltas() void
-            +ReplaceGeometry_SwapsActiveStrategy() void
-            +Draw_SetsColor_DelegatesToGeometryWithCorrectCanvas() void
-            +Clone_CreatesIndependentCopy_SameState() void
-            +Move_OnClone_DoesNotAffectOriginal() void
-        }
-
-        class ShapeObserverTests {
-            +Move_NotifiesListener() void
-            +AddListener_Twice_DoesNotDuplicateNotifications() void
-        }
-
-        class PictureObserverTests {
-            +AddShape_NotifiesExternalListeners() void
-            +MoveShape_DirectReference_NotifiesPictureListeners() void
-            +DeleteShape_NotifiesExternalListeners() void
-            +DeleteShape_UnsubscribesFromShape_DirectMoveDoesNotNotify() void
-            +MultipleListeners_AllReceiveNotifications() void
-            +RemoveListener_StopsReceivingNotifications() void
-            +FailedOperation_DoesNotNotifyListeners() void
-        }
-
-        class PictureLoggerTests {
-            +AddShape_NotifiesLogger_OutputsPictureChangedAndShapeDetails() void
-            +OnPictureChanged_EmptyPicture_OutputsEmptyMessage() void
-            +DeleteLastShape_NotifiesLoggerWithEmptyPicture() void
+        class ShapeEventsTests {
+            +Move_NonZeroDelta_RaisesMovedEvent() void
+            +Move_ZeroDelta_DoesNotRaiseMovedEvent() void
+            +Color_WhenChanged_RaisesColorChangedEvent() void
+            +Color_WhenSetToSameValue_DoesNotRaiseEvent() void
+            +ReplaceGeometry_RaisesGeometryChangedEventWithOldGeometry() void
+            +Subscription_Disposed_StopsReceivingEvents() void
         }
 
         class ListenerListTests {
             +Listener_RemovesAnother_SecondDoesNotGetNotified() void
             +Listener_RemovesOne_OthersStillNotified() void
+            +Listener_AddsNew_NewDoesNotGetCurrent() void
+            +Listener_RemovedThenReadded_DoesNotGetCurrent() void
+            +SelfRemoving_NoDoubleCall() void
+            +Dispose_DuringNotification_StopsDispatch() void
+        }
+
+        class PictureLoggerTests {
+            +OnShapeAdded_LogsAddedShape() void
+            +OnShapeRemoved_LogsRemovedShape() void
+            +OnShapeMoved_LogsMovedShapeWithOffsets() void
+            +OnShapeColorChanged_LogsOldAndNewColor() void
+            +OnShapeGeometryChanged_LogsOldGeometryTypeName() void
+            +Integration_PictureEvents_LoggedCorrectly() void
+        }
+
+        class ShapeTests {
+            +Move_ChangesCoordinates_AndPreserveShapeProperties() void
+            +ReplaceGeometry_ChangesTypeName_AndPreservesIdAndColor() void
+            +Draw_SetsColorAndPassesSameCanvasBeforeDrawingGeometry() void
+            +Clone_CreatesIndependentCopy_AndPreservesOriginalProperties() void
+            +Move_OnClone_DoesNotAffectOriginal() void
+        }
+
+        class PictureTests {
+            +AddShape_DuplicateId_ThrowsInvalidOperationException() void
         }
     }
 
@@ -514,22 +540,6 @@ classDiagram
             +Clone() IShapeGeometry
         }
 
-        class FakeShapeListener {
-            +int CallCount
-            +Shape LastNotifiedShape
-            +OnShapeChanged(Shape shape) void
-        }
-
-        class FakePictureListener {
-            +int CallCount
-            +Picture LastNotifiedPicture
-            +OnPictureChanged(Picture picture) void
-        }
-
-        class SelfRemovingPictureListener {
-            +OnPictureChanged(Picture picture) void
-        }
-
         class OrderCounter {
             -int _next
             +Next() int
@@ -551,29 +561,18 @@ classDiagram
         <<interface>>
     }
 
-    class IShapeListener {
-        <<interface>>
-    }
-
-    class IPictureListener {
-        <<interface>>
-    }
-
     %% Реализации интерфейсов моками
     ICanvas <|.. FakeCanvas
     IShapeGeometry <|.. FakeGeometry
-    IShapeListener <|.. FakeShapeListener
-    IPictureListener <|.. FakePictureListener
-    IPictureListener <|.. SelfRemovingPictureListener
 
     FakeCanvas *-- "0..*" CanvasCall
     FakeCanvas ..> OrderCounter
     FakeGeometry ..> OrderCounter
 
     %% Использование в тестах
-    ShapeTests ..> FakeGeometry : "uses"
-    ShapeTests ..> FakeCanvas : "uses"
-    ShapeObserverTests ..> FakeShapeListener : "uses"
-    PictureObserverTests ..> FakePictureListener : "uses"
-    PictureObserverTests ..> SelfRemovingPictureListener : "uses"
+    ShapeTests ..> FakeGeometry : uses
+    ShapeTests ..> FakeCanvas : uses
+    ShapeEventsTests ..> FakeGeometry : uses
+    PictureEventsTests ..> FakeGeometry : uses
+    PictureLoggerTests ..> FakeGeometry : uses
 ```

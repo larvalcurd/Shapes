@@ -107,4 +107,17 @@ public class PictureLoggerTests
         Assert.StartsWith("color changed rect1", lines[2]);
         Assert.StartsWith("removed rect1", lines[3]);
     }
+
+    [Fact]
+    public void EndToEnd_PictureAddShape_LoggerWritesAddedLine()
+    {
+        using var sw = new StringWriter();
+        var picture = new Picture();
+        var logger = new PictureLogger(sw);
+        using var sub = picture.SubscribeToShapeAdded(logger.OnShapeAdded);
+
+        picture.AddShape(new Shape("rect1", new Color(255, 0, 0), new FakeGeometry()));
+
+        Assert.Contains("added rect1", sw.ToString());
+    }
 }

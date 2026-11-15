@@ -555,7 +555,7 @@ public class PictureEventsTests
     }
 
     [Fact]
-    public void Picture_WhenDisposed_MethodsThrowObjectDisposedException()
+    public void Picture_WhenDisposed_MutatingMethodsThrowObjectDisposedException_ReadOnlySafe()
     {
         Picture picture = new();
         picture.Dispose();
@@ -565,8 +565,6 @@ public class PictureEventsTests
         Assert.Throws<ObjectDisposedException>(() => picture.AddShape(shape));
         Assert.Throws<ObjectDisposedException>(() => picture.DeleteShape("rect1"));
         Assert.Throws<ObjectDisposedException>(() => picture.CloneShape("rect1", "rect2"));
-        Assert.Throws<ObjectDisposedException>(() => picture.GetShape("rect1"));
-        Assert.Throws<ObjectDisposedException>(() => picture.GetShapes());
         Assert.Throws<ObjectDisposedException>(() => picture.MovePicture(1, 1));
         Assert.Throws<ObjectDisposedException>(() => picture.DrawPicture(new FakeCanvas(new OrderCounter())));
         Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeAdded(_ => { }));
@@ -574,6 +572,116 @@ public class PictureEventsTests
         Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeMoved((_, _, _) => { }));
         Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeColorChanged((_, _, _) => { }));
         Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeGeometryChanged((_, _) => { }));
+
+        // Read-only methods safely return null / empty without throwing
+        Assert.Null(picture.GetShape("rect1"));
+        Assert.Empty(picture.GetShapes());
+    }
+
+    [Fact]
+    public void Subscription_Take_FirstDisposeNoOp_SecondOwns()
+    {
+        Picture picture = new();
+        Shape shape1 = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+        Shape shape2 = new("rect2", new Color(0, 255, 0), new FakeGeometry());
+        Shape shape3 = new("rect3", new Color(0, 0, 255), new FakeGeometry());
+
+        int calls = 0;
+        Subscription subA = picture.SubscribeToShapeAdded(_ => calls++);
+        Subscription subB = subA.Take();
+
+        picture.AddShape(shape1);
+        Assert.Equal(1, calls);
+
+        subA.Dispose();
+        picture.AddShape(shape2);
+        Assert.Equal(2, calls);
+
+        subB.Dispose();
+        picture.AddShape(shape3);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void Subscription_DisposedTwice_DoesNotThrow()
+    {
+        Picture picture = new();
+        Subscription sub = picture.SubscribeToShapeAdded(_ => { });
+
+        sub.Dispose();
+        Exception? ex = Record.Exception(sub.Dispose);
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public void FailedOperation_DoesNotNotifyListeners()
+    {
+        Picture picture = new();
+        Shape shape1 = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+        Shape duplicate = new("rect1", new Color(0, 255, 0), new FakeGeometry());
+        picture.AddShape(shape1);
+
+        int addedCalls = 0;
+        using Subscription sub = picture.SubscribeToShapeAdded(_ => addedCalls++);
+
+        Assert.Throws<InvalidOperationException>(() => picture.AddShape(duplicate));
+        Assert.Equal(0, addedCalls);
+    }
+
+    [Fact]
+    public void DeleteShape_UnsubscribesFromShape_DirectMoveDoesNotNotify()
+    {
+        Picture picture = new();
+        Shape shape = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+        picture.AddShape(shape);
+
+        int movedCalls = 0;
+        using Subscription sub = picture.SubscribeToShapeMoved((_, _, _) => movedCalls++);
+
+        picture.DeleteShape("rect1");
+        shape.Move(10, 20);
+
+        Assert.Equal(0, movedCalls);
+    }
+
+    [Fact]
+    public void Listener_RemovesItself_DuringNotification_DoesNotThrow()
+    {
+        Picture picture = new();
+        Shape shape = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+
+        int calls = 0;
+        Subscription? sub = null;
+        sub = picture.SubscribeToShapeAdded(_ =>
+        {
+            calls++;
+            sub!.Dispose();
+        });
+
+        Exception? ex = Record.Exception(() => picture.AddShape(shape));
+        Assert.Null(ex);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Subscription_DoesNotKeepPictureAlive()
+    {
+        (WeakReference<Picture> weak, Subscription sub) = CreatePictureWeakRef();
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.False(weak.TryGetTarget(out _));
+        sub.Dispose();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<Picture> Weak, Subscription Sub) CreatePictureWeakRef()
+    {
+        Picture picture = new();
+        Subscription sub = picture.SubscribeToShapeAdded(_ => { });
+        return (new WeakReference<Picture>(picture), sub);
     }
 
     [Fact]

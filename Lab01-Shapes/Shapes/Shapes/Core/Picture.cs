@@ -88,7 +88,6 @@ public class Picture : IDisposable
 
     public Shape? GetShape(string id)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(id);
         return _shapes.FirstOrDefault(shape => shape.Id == id);
     }
@@ -132,7 +131,6 @@ public class Picture : IDisposable
 
     public IReadOnlyList<Shape> GetShapes()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         return [.. _shapes];
     }
 
