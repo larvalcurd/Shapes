@@ -26,9 +26,9 @@ public class Shape : IDisposable
 
     public Shape(string id, Color color, IShapeGeometry geometry)
     {
-        Id = id;
+        Id = id ?? throw new ArgumentNullException(nameof(id));
         _color = color;
-        _geometry = geometry;
+        _geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
         _listeners = new ListenerList<IShapeListener>(listener => listener.OnShapeChanged(this)
         );
     }
@@ -40,6 +40,7 @@ public class Shape : IDisposable
         get => _color;
         set
         {
+            if (_color == value) return;
             Color old = _color;
             _color = value;
             _listeners.Notify();
@@ -57,6 +58,7 @@ public class Shape : IDisposable
 
     public void Move(double dx, double dy)
     {
+        if (dx == 0 && dy == 0) return;
         _geometry.Move(dx, dy);
         _listeners.Notify();
         _moved.Raise(this, dx, dy);
@@ -70,6 +72,8 @@ public class Shape : IDisposable
 
     public void ReplaceGeometry(IShapeGeometry newGeometry)
     {
+        ArgumentNullException.ThrowIfNull(newGeometry);
+
         IShapeGeometry old = _geometry;
         _geometry = newGeometry;
         _listeners.Notify();
@@ -93,7 +97,21 @@ public class Shape : IDisposable
 
     public Subscription Subscribe(IShapeListener listener) => _listeners.Subscribe(listener);
 
-    internal Subscription SubscribeToMoved(Action<Shape, double, double> handler) => _moved.Connect(handler);
-    internal Subscription SubscribeToColorChanged(Action<Shape, Color, Color> handler) => _colorChanged.Connect(handler);
-    internal Subscription SubscribeToGeometryChanged(Action<Shape, IShapeGeometry> handler) => _geometryChanged.Connect(handler);
+    public Subscription SubscribeToMoved(Action<Shape, double, double> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return _moved.Connect(handler);
+    }
+
+    public Subscription SubscribeToColorChanged(Action<Shape, Color, Color> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return _colorChanged.Connect(handler);
+    }
+
+    public Subscription SubscribeToGeometryChanged(Action<Shape, IShapeGeometry> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return _geometryChanged.Connect(handler);
+    }
 }

@@ -90,6 +90,7 @@ public class Picture : IShapeListener, IDisposable
 
     public void AddShape(Shape shape)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(shape);
 
         if (GetShape(shape.Id) != null)
@@ -130,6 +131,8 @@ public class Picture : IShapeListener, IDisposable
 
     public void DeleteShape(string id)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         Shape? shape = GetShape(id) ?? throw new InvalidOperationException(
                 $"Shape with id '{id}' does not exist."
             );
@@ -152,6 +155,8 @@ public class Picture : IShapeListener, IDisposable
 
     public void CloneShape(string id, string newId)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         Shape? shape = GetShape(id) ?? throw new InvalidOperationException(
                 $"Shape with id '{id}' does not exist."
             );
@@ -168,6 +173,8 @@ public class Picture : IShapeListener, IDisposable
 
     public void MovePicture(double dx, double dy)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         foreach (Shape shape in _shapes.ToArray())
         {
             shape.Move(dx, dy);
@@ -176,6 +183,8 @@ public class Picture : IShapeListener, IDisposable
 
     public void DrawPicture(ICanvas canvas)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         foreach (Shape shape in _shapes)
         {
             shape.Draw(canvas);
