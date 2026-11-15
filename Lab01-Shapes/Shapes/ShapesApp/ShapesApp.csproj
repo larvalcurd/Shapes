@@ -12,4 +12,8 @@
       <ProjectReference Include="..\Shapes\Shapes.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <PackageReference Include="System.Reactive" Version="7.0.0" />
+    </ItemGroup>
+
 </Project>

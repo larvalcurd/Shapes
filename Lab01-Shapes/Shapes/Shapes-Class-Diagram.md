@@ -1,8 +1,8 @@
 # UML Диаграмма классов проекта Shapes
 
-Данный документ содержит актуальную архитектуру проекта (Задание 4 — типизированные события и сигналы):
+Данный документ содержит актуальную архитектуру проекта (Задание 5 — использование готовой библиотеки сигналов и слотов System.Reactive):
 1. **Каноническую схему паттерна «Стратегия» (Strategy, GoF)** и её проекцию на кодовую базу.
-2. **Каноническую схему паттерна «Наблюдатель» (Observer, GoF / Signals & Slots)** и её проекцию на кодовую базу.
+2. **Схему паттерна «Наблюдатель» в модели Reactive / Signals & Slots (System.Reactive / Rx.NET)** и её проекцию на кодовую базу.
 3. **Полную диаграмму рабочих классов (Production)** — структура работающей системы с разделением на слои и подсистемы.
 4. **Диаграмму тестов и моков (Tests & Mocks)** — модульное тестирование и тестовые дублёры.
 
@@ -51,60 +51,57 @@ classDiagram
 
 ---
 
-## 2. Паттерн проектирования «Наблюдатель» (Observer / Signals & Slots)
+## 2. Паттерн проектирования «Наблюдатель» в модели Signals & Slots (System.Reactive)
 
-### 2.1. Схема механизма сигналов и слотов
+### 2.1. Схема интеграции System.Reactive (Rx.NET)
 
 ```mermaid
 classDiagram
     direction LR
 
-    class Signal~TArgs~ {
-        -ListenerList~Action~TArgs~~ _handlers
-        +Connect(Action~TArgs~ handler) Subscription
-        +Raise(TArgs args) void
+    class IObservable~TEvent~ {
+        <<interface>>
+        +Subscribe(IObserver~TEvent~ observer) IDisposable
+    }
+
+    class IObserver~TEvent~ {
+        <<interface>>
+        +OnNext(TEvent value) void
+        +OnError(Exception error) void
+        +OnCompleted() void
+    }
+
+    class Subject~TEvent~ {
+        +OnNext(TEvent value) void
+        +Subscribe(IObserver~TEvent~ observer) IDisposable
         +Dispose() void
     }
 
-    class ListenerList~T~ {
-        -List~Tuple~T_long~~ _listeners
-        -HashSet~long~ _activeIds
-        +Subscribe(T listener) Subscription
-        +Notify(Action~T~ invoke) void
+    class IDisposable {
+        <<interface>>
         +Dispose() void
     }
 
-    class Subscription {
-        -Action _unsubscribe
-        +Take() Subscription
-        +Dispose() void
-    }
-
-    class Slot {
-        <<delegate Action>>
-        +Invoke(TArgs args) void
-    }
-
-    Signal o-- "1" ListenerList~T~ : wraps
-    ListenerList ..> Subscription : creates
-    Signal ..> Slot : notifies
+    IObservable <|.. Subject
+    IObserver <|.. Subject
+    Subject ..> IDisposable : returns connection
 ```
 
-### 2.2. Проекция на кодовую базу Shapes (Задание 4)
+### 2.2. Проекция на кодовую базу Shapes (Задание 5)
 
-В Задании 4 классический `IObserver` с универсальным `Update()` эволюционировал в **типизированные события (Signals & Slots)**:
-1. **`Shape` (Subject / Signal Emitter):** Содержит независимые сигналы `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет клиентам публичные методы подписки `SubscribeToMoved`, `SubscribeToColorChanged`, `SubscribeToGeometryChanged`.
+В Задании 5 собственная инфраструктура событий (`Signal<T>`, `ListenerList<T>`, `Subscription`) была заменена на промышленную библиотеку **System.Reactive (Rx.NET)**:
+1. **`Shape` (Subject / Signal Emitter):** Содержит три экземпляра `Subject<TEvent>`: `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет свойства `IObservable<...>` и методы подписки `SubscribeTo...`, возвращающие стандартный `IDisposable`.
 2. **`Picture` (Observer & Signal Emitter):** 
-   - **Observer для `Shape`:** При вызове `AddShape` картина подписывается на сигналы фигуры, сохраняя токены `Subscription` в `_shapeSubs`. При изменении фигуры `Picture` транслирует это в собственные сигналы. При `DeleteShape` подписки уничтожаются.
-   - **Subject / Signal Emitter для внешних подписчиков:** Предоставляет 5 раздельных точек подписки (`SubscribeToShapeAdded`, `SubscribeToShapeRemoved`, `SubscribeToShapeMoved`, `SubscribeToShapeColorChanged`, `SubscribeToShapeGeometryChanged`).
-3. **`PictureLogger` (Slot / Handler):** Не реализует жестких интерфейсов, а предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), передаваемые в качестве делегатов `Action<...>`.
+   - **Observer для `Shape`:** При `AddShape` подписывается на потоки событий фигуры (`shape.Moved`, `shape.ColorChanged`, `shape.GeometryChanged`), сохраняя токены `IDisposable` в `_shapeSubs`. При изменении фигуры `Picture` ретранслирует события в собственные `Subject`. При `DeleteShape` подписки уничтожаются.
+   - **Subject для внешних подписчиков:** Предоставляет 5 раздельных потоков (`IObservable`) и удобные точки подключения `SubscribeToShape...`.
+3. **`PictureLogger` (Slot / Handler):** Предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), подключаемые в качестве обработчиков `Action<TEvent>`.
 
-| Элемент архитектуры | Реализация в проекте | Описание |
-|---|---|---|
-| **Сигналы (Signals)** | `Signal<T1>`, `Signal<T1, T2>`, `Signal<T1, T2, T3>` | Источники событий с методами `Connect` и `Raise`. |
-| **Слоты (Slots)** | Делегаты `Action<...>`, методы `PictureLogger` | Обработчики событий (лямбды, функции, методы классов). |
-| **Соединение (Connection)** | `Subscription` (`IDisposable`) | RAII-объект, управляющий временем жизни подписки с поддержкой семантики перемещения через `Take()`. |
-| **Диспетчер подписчиков** | `ListenerList<T>` | Безопасная рассылка со снимком (`snapshot`), защита от модификации списка на лету через `_activeIds`. |
+| Элемент архитектуры | C++ (Boost.Signals2) | Реализация в проекте (System.Reactive) | Описание |
+|---|---|---|---|
+| **Сигнал (Signal)** | `boost::signals2::signal<Sig>` | `Subject<TEvent>` / `IObservable<TEvent>` | Источник событий с методами `Subscribe` и `OnNext`. |
+| **Слот (Slot)** | Вызываемый объект (лямбда, метод) | Делегат `Action<TEvent>` / `IObserver<TEvent>` | Обработчик событий. |
+| **Соединение (Connection)** | `boost::signals2::connection` | `IDisposable` | Стандартный интерфейс BCL для управления временем жизни связи. |
+| **Scoped-соединение** | `boost::signals2::scoped_connection` | `using (IDisposable sub = ...)` | Автоматическая RAII-отписка при выходе из блока `using`. |
 
 ---
 
@@ -114,21 +111,48 @@ classDiagram
 classDiagram
     direction TB
 
+    namespace Shapes_Core_Events {
+        class ShapeMovedEvent {
+            <<record struct>>
+            +Shape Shape
+            +double Dx
+            +double Dy
+        }
+
+        class ShapeColorChangedEvent {
+            <<record struct>>
+            +Shape Shape
+            +Color OldColor
+            +Color NewColor
+        }
+
+        class ShapeGeometryChangedEvent {
+            <<record struct>>
+            +Shape Shape
+            +IShapeGeometry OldGeometry
+        }
+    }
+
     namespace Shapes_Core {
         class Picture {
             -List~Shape~ _shapes
-            -Signal~Shape~ _shapeAdded
-            -Signal~Shape~ _shapeRemoved
-            -Signal~Shape_double_double~ _shapeMoved
-            -Signal~Shape_Color_Color~ _shapeColorChanged
-            -Signal~Shape_IShapeGeometry~ _shapeGeometryChanged
-            -Dictionary~string_List_Subscription~~ _shapeSubs
+            -Subject~Shape~ _shapeAdded
+            -Subject~Shape~ _shapeRemoved
+            -Subject~ShapeMovedEvent~ _shapeMoved
+            -Subject~ShapeColorChangedEvent~ _shapeColorChanged
+            -Subject~ShapeGeometryChangedEvent~ _shapeGeometryChanged
+            -Dictionary~string_List_IDisposable~~ _shapeSubs
             -bool _disposed
-            +SubscribeToShapeAdded(Action~Shape~ handler) Subscription
-            +SubscribeToShapeRemoved(Action~Shape~ handler) Subscription
-            +SubscribeToShapeMoved(Action~Shape_double_double~ handler) Subscription
-            +SubscribeToShapeColorChanged(Action~Shape_Color_Color~ handler) Subscription
-            +SubscribeToShapeGeometryChanged(Action~Shape_IShapeGeometry~ handler) Subscription
+            +IObservable~Shape~ ShapeAdded
+            +IObservable~Shape~ ShapeRemoved
+            +IObservable~ShapeMovedEvent~ ShapeMoved
+            +IObservable~ShapeColorChangedEvent~ ShapeColorChanged
+            +IObservable~ShapeGeometryChangedEvent~ ShapeGeometryChanged
+            +SubscribeToShapeAdded(Action~Shape~ handler) IDisposable
+            +SubscribeToShapeRemoved(Action~Shape~ handler) IDisposable
+            +SubscribeToShapeMoved(Action~Shape_double_double~ handler) IDisposable
+            +SubscribeToShapeColorChanged(Action~Shape_Color_Color~ handler) IDisposable
+            +SubscribeToShapeGeometryChanged(Action~Shape_IShapeGeometry~ handler) IDisposable
             +AddShape(Shape shape) void
             +GetShape(string id) Shape
             +DeleteShape(string id) void
@@ -143,25 +167,21 @@ classDiagram
             +string Id
             +Color Color
             -IShapeGeometry _geometry
-            -Signal~Shape_double_double~ _moved
-            -Signal~Shape_Color_Color~ _colorChanged
-            -Signal~Shape_IShapeGeometry~ _geometryChanged
+            -Subject~ShapeMovedEvent~ _moved
+            -Subject~ShapeColorChangedEvent~ _colorChanged
+            -Subject~ShapeGeometryChangedEvent~ _geometryChanged
+            +IObservable~ShapeMovedEvent~ Moved
+            +IObservable~ShapeColorChangedEvent~ ColorChanged
+            +IObservable~ShapeGeometryChangedEvent~ GeometryChanged
             +Move(double dx, double dy) void
             +Draw(ICanvas canvas) void
             +ReplaceGeometry(IShapeGeometry newGeometry) void
             +GetTypeName() string
             +GetParamsString() string
             +Clone(string newId) Shape
-            +SubscribeToMoved(Action~Shape_double_double~ handler) Subscription
-            +SubscribeToColorChanged(Action~Shape_Color_Color~ handler) Subscription
-            +SubscribeToGeometryChanged(Action~Shape_IShapeGeometry~ handler) Subscription
-            +Dispose() void
-        }
-
-        class Signal~T1~ {
-            -ListenerList~Action~T1~~~ _handlers
-            +Connect(Action~T1~ handler) Subscription
-            +Raise(T1 a) void
+            +SubscribeToMoved(Action~Shape_double_double~ handler) IDisposable
+            +SubscribeToColorChanged(Action~Shape_Color_Color~ handler) IDisposable
+            +SubscribeToGeometryChanged(Action~Shape_IShapeGeometry~ handler) IDisposable
             +Dispose() void
         }
 
@@ -178,24 +198,6 @@ classDiagram
             -Dictionary~string_Func~ _factories
             +Register(string typeName, Func factory) void
             +Create(string typeName, string rawParams) IShapeGeometry
-        }
-    }
-
-    namespace Shapes_Core_Listeners {
-        class ListenerList~T~ {
-            -List~Tuple~T_long~~ _listeners
-            -HashSet~long~ _activeIds
-            -long _nextId
-            -bool _disposed
-            +Subscribe(T listener) Subscription
-            +Notify(Action~T~ invoke) void
-            +Dispose() void
-        }
-
-        class Subscription {
-            -Action _unsubscribe
-            +Take() Subscription
-            +Dispose() void
         }
     }
 
@@ -398,22 +400,21 @@ classDiagram
     %% Реализации IDisposable
     IDisposable <|.. Picture
     IDisposable <|.. Shape
-    IDisposable <|.. ListenerList~T~
-    IDisposable <|.. Subscription
-    IDisposable <|.. Signal~T1~
 
     %% Связи внутри Core
     Picture "1" *-- "0..*" Shape
-    Picture *-- "5" Signal~T1~ : events
-    Picture ..> Subscription : manages
+    Picture ..> IDisposable : manages
     Shape "1" *-- "1" IShapeGeometry
-    Shape *-- "3" Signal~T1~ : events
     Shape ..> ICanvas : uses
     Registry ..> IShapeGeometry : creates
 
-    %% Реализация сигналов поверх ListenerList
-    Signal~T1~ *-- "1" ListenerList~T~
-    ListenerList~T~ ..> Subscription : creates
+    %% Использование System.Reactive событий
+    Shape ..> ShapeMovedEvent : emits
+    Shape ..> ShapeColorChangedEvent : emits
+    Shape ..> ShapeGeometryChangedEvent : emits
+    Picture ..> ShapeMovedEvent : relays
+    Picture ..> ShapeColorChangedEvent : relays
+    Picture ..> ShapeGeometryChangedEvent : relays
 
     %% Реализация стратегий геометрии
     IShapeGeometry <|.. LineGeometry
@@ -484,13 +485,14 @@ classDiagram
             +Subscription_Disposed_StopsReceivingEvents() void
         }
 
-        class ListenerListTests {
-            +Listener_RemovesAnother_SecondDoesNotGetNotified() void
-            +Listener_RemovesOne_OthersStillNotified() void
-            +Listener_AddsNew_NewDoesNotGetCurrent() void
-            +Listener_RemovedThenReadded_DoesNotGetCurrent() void
-            +SelfRemoving_NoDoubleCall() void
-            +Dispose_DuringNotification_StopsDispatch() void
+        class ReactiveLibraryTests {
+            +Subject_MultipleSubscribers_AllReceiveNotificationInOrder() void
+            +Subject_UnsubscribeAnotherDuringOnNext_UnsubscribedObserverNotCalledInCurrentRound() void
+            +Subject_SubscribeDuringOnNext_NewObserverNotCalledInCurrentEmission() void
+            +Subject_SelfUnsubscribeDuringOnNext_NotCalledOnNextEmission() void
+            +Subject_DisposedTwice_IsIdempotentAndSafe() void
+            +Subject_Dispose_DisallowsFurtherEmissions_ThrowsObjectDisposedException() void
+            +Subject_OnCompleted_SignalsCompletionWithoutDisposing() void
         }
 
         class PictureLoggerTests {
@@ -500,6 +502,7 @@ classDiagram
             +OnShapeColorChanged_LogsOldAndNewColor() void
             +OnShapeGeometryChanged_LogsOldGeometryTypeName() void
             +Integration_PictureEvents_LoggedCorrectly() void
+            +EndToEnd_PictureAddShape_LoggerWritesAddedLine() void
         }
 
         class ShapeTests {

@@ -1,13 +1,14 @@
-using Shapes.Core.Listeners;
+using System.Reactive.Subjects;
+using Shapes.Core.Events;
 using Shapes.Gfx;
 
 namespace Shapes.Core;
 
 public class Shape : IDisposable
 {
-    private readonly Signal<Shape, double, double> _moved = new();
-    private readonly Signal<Shape, Color, Color> _colorChanged = new();
-    private readonly Signal<Shape, IShapeGeometry> _geometryChanged = new();
+    private readonly Subject<ShapeMovedEvent> _moved = new();
+    private readonly Subject<ShapeColorChangedEvent> _colorChanged = new();
+    private readonly Subject<ShapeGeometryChangedEvent> _geometryChanged = new();
 
     private Color _color;
     private IShapeGeometry _geometry;
@@ -29,9 +30,13 @@ public class Shape : IDisposable
             if (_color == value) return;
             Color old = _color;
             _color = value;
-            _colorChanged.Raise(this, old, value);
+            _colorChanged.OnNext(new ShapeColorChangedEvent(this, old, value));
         }
     }
+
+    public IObservable<ShapeMovedEvent> Moved => _moved;
+    public IObservable<ShapeColorChangedEvent> ColorChanged => _colorChanged;
+    public IObservable<ShapeGeometryChangedEvent> GeometryChanged => _geometryChanged;
 
     public void Dispose()
     {
@@ -44,7 +49,7 @@ public class Shape : IDisposable
     {
         if (dx == 0 && dy == 0) return;
         _geometry.Move(dx, dy);
-        _moved.Raise(this, dx, dy);
+        _moved.OnNext(new ShapeMovedEvent(this, dx, dy));
     }
 
     public void Draw(ICanvas canvas)
@@ -59,7 +64,7 @@ public class Shape : IDisposable
         ArgumentNullException.ThrowIfNull(newGeometry);
         IShapeGeometry old = _geometry;
         _geometry = newGeometry;
-        _geometryChanged.Raise(this, old);
+        _geometryChanged.OnNext(new ShapeGeometryChangedEvent(this, old));
     }
 
     public string GetTypeName() => _geometry.TypeName;
@@ -72,21 +77,21 @@ public class Shape : IDisposable
         return new Shape(newId, Color, _geometry.Clone());
     }
 
-    public Subscription SubscribeToMoved(Action<Shape, double, double> handler)
+    public IDisposable SubscribeToMoved(Action<Shape, double, double> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return _moved.Connect(handler);
+        return _moved.Subscribe(e => handler(e.Shape, e.Dx, e.Dy));
     }
 
-    public Subscription SubscribeToColorChanged(Action<Shape, Color, Color> handler)
+    public IDisposable SubscribeToColorChanged(Action<Shape, Color, Color> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return _colorChanged.Connect(handler);
+        return _colorChanged.Subscribe(e => handler(e.Shape, e.OldColor, e.NewColor));
     }
 
-    public Subscription SubscribeToGeometryChanged(Action<Shape, IShapeGeometry> handler)
+    public IDisposable SubscribeToGeometryChanged(Action<Shape, IShapeGeometry> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return _geometryChanged.Connect(handler);
+        return _geometryChanged.Subscribe(e => handler(e.Shape, e.OldGeometry));
     }
 }

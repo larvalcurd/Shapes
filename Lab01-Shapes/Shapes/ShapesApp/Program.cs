@@ -1,5 +1,4 @@
-﻿using Shapes.Commands;
-using Shapes.Core.Listeners;
+using Shapes.Commands;
 using Shapes.Gfx;
 
 namespace ShapesApp;
@@ -16,7 +15,7 @@ public static class Program
 
         string outputPath = args[0];
 
-        (CommandDispatcher dispatcher, SvgCanvas canvas, List<Subscription> logSubscriptions) = Bootstrap.Create();
+        (CommandDispatcher dispatcher, SvgCanvas canvas, List<IDisposable> logSubscriptions) = Bootstrap.Create();
 
         try
         {
@@ -28,7 +27,7 @@ public static class Program
         }
         finally
         {
-            foreach (Subscription subscription in logSubscriptions)
+            foreach (IDisposable subscription in logSubscriptions)
                 subscription.Dispose();
         }
     }

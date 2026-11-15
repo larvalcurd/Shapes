@@ -1,4 +1,5 @@
-using Shapes.Core.Listeners;
+using System.Reactive.Subjects;
+using Shapes.Core.Events;
 using Shapes.Gfx;
 
 namespace Shapes.Core;
@@ -7,49 +8,55 @@ public class Picture : IDisposable
 {
     private readonly List<Shape> _shapes = [];
 
-    private readonly Signal<Shape> _shapeAdded = new();
-    private readonly Signal<Shape> _shapeRemoved = new();
-    private readonly Signal<Shape, double, double> _shapeMoved = new();
-    private readonly Signal<Shape, Color, Color> _shapeColorChanged = new();
-    private readonly Signal<Shape, IShapeGeometry> _shapeGeometryChanged = new();
+    private readonly Subject<Shape> _shapeAdded = new();
+    private readonly Subject<Shape> _shapeRemoved = new();
+    private readonly Subject<ShapeMovedEvent> _shapeMoved = new();
+    private readonly Subject<ShapeColorChangedEvent> _shapeColorChanged = new();
+    private readonly Subject<ShapeGeometryChangedEvent> _shapeGeometryChanged = new();
 
-    private readonly Dictionary<string, List<Subscription>> _shapeSubs = [];
+    private readonly Dictionary<string, List<IDisposable>> _shapeSubs = [];
 
     private bool _disposed;
 
-    public Subscription SubscribeToShapeAdded(Action<Shape> handler)
+    public IObservable<Shape> ShapeAdded => _shapeAdded;
+    public IObservable<Shape> ShapeRemoved => _shapeRemoved;
+    public IObservable<ShapeMovedEvent> ShapeMoved => _shapeMoved;
+    public IObservable<ShapeColorChangedEvent> ShapeColorChanged => _shapeColorChanged;
+    public IObservable<ShapeGeometryChangedEvent> ShapeGeometryChanged => _shapeGeometryChanged;
+
+    public IDisposable SubscribeToShapeAdded(Action<Shape> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
-        return _shapeAdded.Connect(handler);
+        return _shapeAdded.Subscribe(handler);
     }
 
-    public Subscription SubscribeToShapeRemoved(Action<Shape> handler)
+    public IDisposable SubscribeToShapeRemoved(Action<Shape> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
-        return _shapeRemoved.Connect(handler);
+        return _shapeRemoved.Subscribe(handler);
     }
 
-    public Subscription SubscribeToShapeMoved(Action<Shape, double, double> handler)
+    public IDisposable SubscribeToShapeMoved(Action<Shape, double, double> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
-        return _shapeMoved.Connect(handler);
+        return _shapeMoved.Subscribe(e => handler(e.Shape, e.Dx, e.Dy));
     }
 
-    public Subscription SubscribeToShapeColorChanged(Action<Shape, Color, Color> handler)
+    public IDisposable SubscribeToShapeColorChanged(Action<Shape, Color, Color> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
-        return _shapeColorChanged.Connect(handler);
+        return _shapeColorChanged.Subscribe(e => handler(e.Shape, e.OldColor, e.NewColor));
     }
 
-    public Subscription SubscribeToShapeGeometryChanged(Action<Shape, IShapeGeometry> handler)
+    public IDisposable SubscribeToShapeGeometryChanged(Action<Shape, IShapeGeometry> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
-        return _shapeGeometryChanged.Connect(handler);
+        return _shapeGeometryChanged.Subscribe(e => handler(e.Shape, e.OldGeometry));
     }
 
     public void AddShape(Shape shape)
@@ -64,16 +71,16 @@ public class Picture : IDisposable
             );
         }
 
-        List<Subscription> subs = [];
+        List<IDisposable> subs = [];
         try
         {
-            subs.Add(shape.SubscribeToMoved((s, dx, dy) => _shapeMoved.Raise(s, dx, dy)));
-            subs.Add(shape.SubscribeToColorChanged((s, oldColor, newColor) => _shapeColorChanged.Raise(s, oldColor, newColor)));
-            subs.Add(shape.SubscribeToGeometryChanged((s, oldGeometry) => _shapeGeometryChanged.Raise(s, oldGeometry)));
+            subs.Add(shape.Moved.Subscribe(e => _shapeMoved.OnNext(e)));
+            subs.Add(shape.ColorChanged.Subscribe(e => _shapeColorChanged.OnNext(e)));
+            subs.Add(shape.GeometryChanged.Subscribe(e => _shapeGeometryChanged.OnNext(e)));
         }
         catch
         {
-            foreach (Subscription sub in subs)
+            foreach (IDisposable sub in subs)
             {
                 sub.Dispose();
             }
@@ -83,7 +90,7 @@ public class Picture : IDisposable
         _shapeSubs[shape.Id] = subs;
         _shapes.Add(shape);
 
-        _shapeAdded.Raise(shape);
+        _shapeAdded.OnNext(shape);
     }
 
     public Shape? GetShape(string id)
@@ -101,9 +108,9 @@ public class Picture : IDisposable
             $"Shape with id '{id}' does not exist."
         );
 
-        if (_shapeSubs.Remove(id, out List<Subscription>? subs))
+        if (_shapeSubs.Remove(id, out List<IDisposable>? subs))
         {
-            foreach (Subscription sub in subs)
+            foreach (IDisposable sub in subs)
             {
                 sub.Dispose();
             }
@@ -111,7 +118,7 @@ public class Picture : IDisposable
 
         _shapes.Remove(shape);
 
-        _shapeRemoved.Raise(shape);
+        _shapeRemoved.OnNext(shape);
     }
 
     public void CloneShape(string id, string newId)
@@ -161,9 +168,9 @@ public class Picture : IDisposable
 
         _disposed = true;
 
-        foreach (List<Subscription> subs in _shapeSubs.Values)
+        foreach (List<IDisposable> subs in _shapeSubs.Values)
         {
-            foreach (Subscription sub in subs)
+            foreach (IDisposable sub in subs)
             {
                 sub.Dispose();
             }

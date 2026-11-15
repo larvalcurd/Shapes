@@ -4,19 +4,17 @@ using Shapes.Gfx;
 using Shapes.Core;
 using Shapes.Core.Geometries;
 using Shapes.Observers;
-using Shapes.Core.Listeners;
 
 namespace ShapesApp;
 
 public static class Bootstrap
 {
-    public static (CommandDispatcher Dispatcher, SvgCanvas Canvas, List<Subscription> LogSubscriptions) Create()
+    public static (CommandDispatcher Dispatcher, SvgCanvas Canvas, List<IDisposable> LogSubscriptions) Create()
     {
         var picture = new Picture();
         var pictureLogger = new PictureLogger(Console.Out);
 
-
-        var logSubscriptions = new List<Subscription>
+        var logSubscriptions = new List<IDisposable>
         {
             picture.SubscribeToShapeAdded(pictureLogger.OnShapeAdded),
             picture.SubscribeToShapeRemoved(pictureLogger.OnShapeRemoved),

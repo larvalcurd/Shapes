@@ -1,5 +1,4 @@
 using Shapes.Core;
-using Shapes.Core.Listeners;
 using Shapes.Gfx;
 using Shapes.Tests.Mocks;
 
@@ -42,7 +41,7 @@ public class ShapeEventsTests
         double receivedDx = 0;
         double receivedDy = 0;
 
-        using Subscription sub = shape.SubscribeToMoved((s, dx, dy) =>
+        using IDisposable sub = shape.SubscribeToMoved((s, dx, dy) =>
         {
             calls++;
             receivedShape = s;
@@ -64,7 +63,7 @@ public class ShapeEventsTests
         var shape = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
         int calls = 0;
 
-        using Subscription sub = shape.SubscribeToMoved((_, _, _) => calls++);
+        using IDisposable sub = shape.SubscribeToMoved((_, _, _) => calls++);
 
         shape.Move(0, 0);
 
@@ -83,7 +82,7 @@ public class ShapeEventsTests
         Color oldColor = default;
         Color newColor = default;
 
-        using Subscription sub = shape.SubscribeToColorChanged((s, oldC, newC) =>
+        using IDisposable sub = shape.SubscribeToColorChanged((s, oldC, newC) =>
         {
             calls++;
             receivedShape = s;
@@ -106,7 +105,7 @@ public class ShapeEventsTests
         var shape = new Shape("sh1", red, new FakeGeometry());
         int calls = 0;
 
-        using Subscription sub = shape.SubscribeToColorChanged((_, _, _) => calls++);
+        using IDisposable sub = shape.SubscribeToColorChanged((_, _, _) => calls++);
 
         shape.Color = red;
 
@@ -124,7 +123,7 @@ public class ShapeEventsTests
         Shape? receivedShape = null;
         IShapeGeometry? receivedOld = null;
 
-        using Subscription sub = shape.SubscribeToGeometryChanged((s, oldG) =>
+        using IDisposable sub = shape.SubscribeToGeometryChanged((s, oldG) =>
         {
             calls++;
             receivedShape = s;
@@ -154,7 +153,7 @@ public class ShapeEventsTests
         var shape = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
         int calls = 0;
 
-        Subscription sub = shape.SubscribeToMoved((_, _, _) => calls++);
+        IDisposable sub = shape.SubscribeToMoved((_, _, _) => calls++);
         shape.Move(1, 1);
         Assert.Equal(1, calls);
 
@@ -170,8 +169,8 @@ public class ShapeEventsTests
         int calls1 = 0;
         int calls2 = 0;
 
-        using Subscription s1 = shape.SubscribeToMoved((_, _, _) => calls1++);
-        using Subscription s2 = shape.SubscribeToMoved((_, _, _) => calls2++);
+        using IDisposable s1 = shape.SubscribeToMoved((_, _, _) => calls1++);
+        using IDisposable s2 = shape.SubscribeToMoved((_, _, _) => calls2++);
 
         shape.Move(1, 1);
 
