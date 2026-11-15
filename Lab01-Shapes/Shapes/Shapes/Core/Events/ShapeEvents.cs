@@ -2,8 +2,8 @@ using Shapes.Gfx;
 
 namespace Shapes.Core.Events;
 
-public readonly record struct ShapeMovedEvent(Shape Shape, double Dx, double Dy);
+public record ShapeMovedEvent(Shape Shape, double Dx, double Dy);
 
-public readonly record struct ShapeColorChangedEvent(Shape Shape, Color OldColor, Color NewColor);
+public record ShapeColorChangedEvent(Shape Shape, Color OldColor, Color NewColor);
 
-public readonly record struct ShapeGeometryChangedEvent(Shape Shape, IShapeGeometry OldGeometry);
+public record ShapeGeometryChangedEvent(Shape Shape, IShapeGeometry OldGeometry);

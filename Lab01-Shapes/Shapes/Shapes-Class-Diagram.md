@@ -90,16 +90,18 @@ classDiagram
 ### 2.2. Проекция на кодовую базу Shapes (Задание 5)
 
 В Задании 5 собственная инфраструктура событий (`Signal<T>`, `ListenerList<T>`, `Subscription`) была заменена на промышленную библиотеку **System.Reactive (Rx.NET)**:
-1. **`Shape` (Subject / Signal Emitter):** Содержит три экземпляра `Subject<TEvent>`: `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет свойства `IObservable<...>` и методы подписки `SubscribeTo...`, возвращающие стандартный `IDisposable`.
-2. **`Picture` (Observer & Signal Emitter):**
-   - **Observer для `Shape`:** При `AddShape` подписывается на потоки событий фигуры (`shape.Moved`, `shape.ColorChanged`, `shape.GeometryChanged`), сохраняя токены `IDisposable` в `_shapeSubs`. При изменении фигуры `Picture` ретранслирует события в собственные `Subject`. При `DeleteShape` подписки уничтожаются.
-   - **Subject для внешних подписчиков:** Предоставляет 5 раздельных потоков (`IObservable`) и удобные точки подключения `SubscribeToShape...`.
-3. **`PictureLogger` (Slot / Handler):** Предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), подключаемые в качестве обработчиков `Action<TEvent>`.
+1. **Сокрытие библиотеки за доменным интерфейсом (Domain Facade):**
+   Согласно требованиям Задания 5 («допустимо скрывать конкретную библиотеку за интерфейсом предметной области, если это делает API программы более выразительным или уменьшает зависимость остальных частей программы от выбранной библиотеки»), библиотечные объекты `Subject<TEvent>` инкапсулированы внутри классов `Shape` и `Picture` как `private`-поля.
+2. **`Shape` (Subject / Signal Emitter):** Содержит три приватных экземпляра `Subject<TEvent>`: `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет предметные методы подписки `SubscribeToMoved`, `SubscribeToColorChanged`, `SubscribeToGeometryChanged`, возвращающие стандартный библиотечный токен отписки `IDisposable`.
+3. **`Picture` (Observer & Signal Emitter):**
+   - **Observer для `Shape`:** При `AddShape` подписывается на события фигуры (`shape.SubscribeTo...`), сохраняя токены `IDisposable` в `_shapeSubs`. При изменении фигуры `Picture` транслирует события в собственные `Subject`. При `DeleteShape` подписки уничтожаются.
+   - **Subject для внешних подписчиков:** Предоставляет 5 выразительных точек подключения `SubscribeToShape...`, возвращающих токен `IDisposable`.
+4. **`PictureLogger` (Slot / Handler):** Предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), подключаемые в качестве обработчиков `Action<...>`.
 
 | Элемент архитектуры | C++ (Boost.Signals2) | Реализация в проекте (System.Reactive) | Описание |
 |---|---|---|---|
-| **Сигнал (Signal)** | `boost::signals2::signal<Sig>` | `Subject<TEvent>` / `IObservable<TEvent>` | Источник событий с методами `Subscribe` и `OnNext`. |
-| **Слот (Slot)** | Вызываемый объект (лямбда, метод) | Делегат `Action<TEvent>` / `IObserver<TEvent>` | Обработчик событий. |
+| **Сигнал (Signal)** | `boost::signals2::signal<Sig>` | `Subject<TEvent>` (инкапсулирован внутри) | Источник событий с методами подписки и рассылки `OnNext`. |
+| **Слот (Slot)** | Вызываемый объект (лямбда, метод) | Делегат `Action<...>` | Обработчик событий предметной области. |
 | **Соединение (Connection)** | `boost::signals2::connection` | `IDisposable` | Стандартный интерфейс BCL для управления временем жизни связи. |
 | **Scoped-соединение** | `boost::signals2::scoped_connection` | `using (IDisposable sub = ...)` | Автоматическая RAII-отписка при выходе из блока `using`. |
 
@@ -113,21 +115,21 @@ classDiagram
 
     namespace Shapes_Core_Events {
         class ShapeMovedEvent {
-            <<record struct>>
+            <<record>>
             +Shape Shape
             +double Dx
             +double Dy
         }
 
         class ShapeColorChangedEvent {
-            <<record struct>>
+            <<record>>
             +Shape Shape
             +Color OldColor
             +Color NewColor
         }
 
         class ShapeGeometryChangedEvent {
-            <<record struct>>
+            <<record>>
             +Shape Shape
             +IShapeGeometry OldGeometry
         }
@@ -143,11 +145,6 @@ classDiagram
             -Subject~ShapeGeometryChangedEvent~ _shapeGeometryChanged
             -Dictionary~string_List_IDisposable~~ _shapeSubs
             -bool _disposed
-            +IObservable~Shape~ ShapeAdded
-            +IObservable~Shape~ ShapeRemoved
-            +IObservable~ShapeMovedEvent~ ShapeMoved
-            +IObservable~ShapeColorChangedEvent~ ShapeColorChanged
-            +IObservable~ShapeGeometryChangedEvent~ ShapeGeometryChanged
             +SubscribeToShapeAdded(Action~Shape~ handler) IDisposable
             +SubscribeToShapeRemoved(Action~Shape~ handler) IDisposable
             +SubscribeToShapeMoved(Action~Shape_double_double~ handler) IDisposable
@@ -170,9 +167,6 @@ classDiagram
             -Subject~ShapeMovedEvent~ _moved
             -Subject~ShapeColorChangedEvent~ _colorChanged
             -Subject~ShapeGeometryChangedEvent~ _geometryChanged
-            +IObservable~ShapeMovedEvent~ Moved
-            +IObservable~ShapeColorChangedEvent~ ColorChanged
-            +IObservable~ShapeGeometryChangedEvent~ GeometryChanged
             +Move(double dx, double dy) void
             +Draw(ICanvas canvas) void
             +ReplaceGeometry(IShapeGeometry newGeometry) void

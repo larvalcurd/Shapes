@@ -18,12 +18,6 @@ public class Picture : IDisposable
 
     private bool _disposed;
 
-    public IObservable<Shape> ShapeAdded => _shapeAdded;
-    public IObservable<Shape> ShapeRemoved => _shapeRemoved;
-    public IObservable<ShapeMovedEvent> ShapeMoved => _shapeMoved;
-    public IObservable<ShapeColorChangedEvent> ShapeColorChanged => _shapeColorChanged;
-    public IObservable<ShapeGeometryChangedEvent> ShapeGeometryChanged => _shapeGeometryChanged;
-
     public IDisposable SubscribeToShapeAdded(Action<Shape> handler)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -74,9 +68,9 @@ public class Picture : IDisposable
         List<IDisposable> subs = [];
         try
         {
-            subs.Add(shape.Moved.Subscribe(e => _shapeMoved.OnNext(e)));
-            subs.Add(shape.ColorChanged.Subscribe(e => _shapeColorChanged.OnNext(e)));
-            subs.Add(shape.GeometryChanged.Subscribe(e => _shapeGeometryChanged.OnNext(e)));
+            subs.Add(shape.SubscribeToMoved((s, dx, dy) => _shapeMoved.OnNext(new ShapeMovedEvent(s, dx, dy))));
+            subs.Add(shape.SubscribeToColorChanged((s, oldColor, newColor) => _shapeColorChanged.OnNext(new ShapeColorChangedEvent(s, oldColor, newColor))));
+            subs.Add(shape.SubscribeToGeometryChanged((s, oldGeom) => _shapeGeometryChanged.OnNext(new ShapeGeometryChangedEvent(s, oldGeom))));
         }
         catch
         {
@@ -117,28 +111,35 @@ public class Picture : IDisposable
         }
 
         _shapes.Remove(shape);
-
         _shapeRemoved.OnNext(shape);
     }
 
-    public void CloneShape(string id, string newId)
+    public IReadOnlyList<Shape> GetShapes() => _shapes.AsReadOnly();
+
+    public void CloneShape(string shapeId, string newId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(shapeId);
+        ArgumentNullException.ThrowIfNull(newId);
+
+        Shape shape = GetShape(shapeId) ?? throw new InvalidOperationException(
+            $"Shape with id '{shapeId}' does not exist."
+        );
+
+        Shape clone = shape.Clone(newId);
+        AddShape(clone);
+    }
+
+    public void MoveShape(string id, double dx, double dy)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(id);
-        ArgumentNullException.ThrowIfNull(newId);
 
-        Shape? shape = GetShape(id) ?? throw new InvalidOperationException(
+        Shape shape = GetShape(id) ?? throw new InvalidOperationException(
             $"Shape with id '{id}' does not exist."
         );
 
-        Shape newShape = shape.Clone(newId);
-
-        AddShape(newShape);
-    }
-
-    public IReadOnlyList<Shape> GetShapes()
-    {
-        return [.. _shapes];
+        shape.Move(dx, dy);
     }
 
     public void MovePicture(double dx, double dy)

@@ -34,10 +34,6 @@ public class Shape : IDisposable
         }
     }
 
-    public IObservable<ShapeMovedEvent> Moved => _moved;
-    public IObservable<ShapeColorChangedEvent> ColorChanged => _colorChanged;
-    public IObservable<ShapeGeometryChangedEvent> GeometryChanged => _geometryChanged;
-
     public void Dispose()
     {
         _moved.Dispose();

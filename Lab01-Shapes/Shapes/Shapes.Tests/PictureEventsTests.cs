@@ -542,6 +542,92 @@ public class PictureEventsTests
     }
 
     [Fact]
+    public void ShapeAdded_HandlerUnsubscribesAnother_SecondNotCalled()
+    {
+        Picture picture = new();
+        Shape shape = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+
+        int aCalls = 0;
+        int bCalls = 0;
+
+        IDisposable? subB = null;
+
+        using IDisposable subA = picture.SubscribeToShapeAdded(_ =>
+        {
+            aCalls++;
+            subB?.Dispose();
+        });
+        subB = picture.SubscribeToShapeAdded(_ => bCalls++);
+
+        picture.AddShape(shape);
+
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
+    }
+
+    [Fact]
+    public void ShapeAdded_AUnsubscribesB_CStillCalled()
+    {
+        Picture picture = new();
+        Shape shape = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+
+        int aCalls = 0;
+        int bCalls = 0;
+        int cCalls = 0;
+        IDisposable? subB = null;
+
+        using IDisposable subA = picture.SubscribeToShapeAdded(_ =>
+        {
+            aCalls++;
+            subB?.Dispose();
+        });
+        subB = picture.SubscribeToShapeAdded(_ => bCalls++);
+        using IDisposable subC = picture.SubscribeToShapeAdded(_ => cCalls++);
+
+        picture.AddShape(shape);
+
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
+        Assert.Equal(1, cCalls);
+    }
+
+    [Fact]
+    public void ShapeAdded_AUnsubscribesBAndResubscribesSameDelegate_NotCalledNowButCalledNext()
+    {
+        Picture picture = new();
+        Shape shape1 = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+        Shape shape2 = new("rect2", new Color(0, 255, 0), new FakeGeometry());
+
+        int aCalls = 0;
+        int bCalls = 0;
+        IDisposable? subB = null;
+        Action<Shape> hB = _ => bCalls++;
+
+        using IDisposable subA = picture.SubscribeToShapeAdded(_ =>
+        {
+            aCalls++;
+            if (aCalls == 1)
+            {
+                subB!.Dispose();
+                subB = picture.SubscribeToShapeAdded(hB);
+            }
+        });
+        subB = picture.SubscribeToShapeAdded(hB);
+
+        picture.AddShape(shape1);
+
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
+
+        picture.AddShape(shape2);
+
+        Assert.Equal(2, aCalls);
+        Assert.Equal(1, bCalls);
+
+        subB?.Dispose();
+    }
+
+    [Fact]
     public void Subscription_DoesNotKeepPictureAlive()
     {
         (WeakReference<Picture> weak, IDisposable sub) = CreatePictureWeakRef();

@@ -145,4 +145,20 @@ public class ReactiveLibraryTests
         subject.OnNext("after completion");
         Assert.Equal(0, nextCalls);
     }
+
+    [Fact]
+    public void Subject_Empty_OnNextDoesNotThrow()
+    {
+        var subject = new Subject<string>();
+        Exception? ex = Record.Exception(() => subject.OnNext("no listeners"));
+        Assert.Null(ex);
+    }
+
+    [Fact]
+    public void Subject_Subscribe_NullObserver_ThrowsArgumentNullException()
+    {
+        var subject = new Subject<string>();
+        IObserver<string> nullObserver = null!;
+        Assert.Throws<ArgumentNullException>(() => subject.Subscribe(nullObserver));
+    }
 }
