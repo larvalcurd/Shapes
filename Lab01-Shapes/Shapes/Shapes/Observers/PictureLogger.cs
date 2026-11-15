@@ -1,34 +1,47 @@
 using Shapes.Core;
-using Shapes.Core.Listeners;
+using Shapes.Gfx;
 
 namespace Shapes.Observers;
 
-public class PictureLogger(TextWriter output) : IPictureListener
+public class PictureLogger(TextWriter output)
 {
     private readonly TextWriter _output = output ?? throw new ArgumentNullException(nameof(output));
 
-    public void OnPictureChanged(Picture picture)
+    public void OnShapeAdded(Shape shape)
     {
-        ArgumentNullException.ThrowIfNull(picture);
+        ArgumentNullException.ThrowIfNull(shape);
+        _output.WriteLine($"added {Describe(shape)}");
+    }
 
-        _output.WriteLine("Picture changed:");
+    public void OnShapeRemoved(Shape shape)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        _output.WriteLine($"removed {Describe(shape)}");
+    }
 
-        IReadOnlyList<Shape> shapes = picture.GetShapes();
+    public void OnShapeMoved(Shape shape, double dx, double dy)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        _output.WriteLine($"moved {Describe(shape)} by ({dx}, {dy})");
+    }
 
-        if (shapes.Count == 0)
-        {
-            _output.WriteLine("  Picture is empty");
-            return;
-        }
+    public void OnShapeColorChanged(Shape shape, Color oldColor, Color newColor)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        _output.WriteLine($"color changed {Describe(shape)} from {oldColor} to {newColor}");
+    }
 
-        foreach (Shape shape in shapes)
-        {
-            string paramsString = shape.GetParamsString();
-            string line = string.IsNullOrWhiteSpace(paramsString)
-                ? $"  {shape.Id} {shape.GetTypeName()} {shape.Color}"
-                : $"  {shape.Id} {shape.GetTypeName()} {shape.Color} {paramsString}";
+    public void OnShapeGeometryChanged(Shape shape, IShapeGeometry oldGeometry)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        ArgumentNullException.ThrowIfNull(oldGeometry);
+        _output.WriteLine($"geometry changed {Describe(shape)} from {oldGeometry.TypeName}");
+    }
 
-            _output.WriteLine(line);
-        }
+    private static string Describe(Shape shape)
+    {
+        string paramsString = shape.GetParamsString();
+        string head = $"{shape.Id} ({shape.GetTypeName()}) {shape.Color}";
+        return string.IsNullOrWhiteSpace(paramsString) ? head : $"{head} {paramsString}";
     }
 }

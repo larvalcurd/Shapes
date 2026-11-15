@@ -1,4 +1,5 @@
 ﻿using Shapes.Commands;
+using Shapes.Core.Listeners;
 using Shapes.Gfx;
 
 namespace ShapesApp;
@@ -13,14 +14,22 @@ public static class Program
             return;
         }
 
-        (CommandDispatcher dispatcher, SvgCanvas canvas) = Bootstrap.Create();
+        string outputPath = args[0];
 
-        while (Console.ReadLine() is { } line)
+        (CommandDispatcher dispatcher, SvgCanvas canvas, List<Subscription> logSubscriptions) = Bootstrap.Create();
+
+        try
         {
-            dispatcher.Dispatch(line);
-        }
+            while (Console.ReadLine() is { } line)
+                dispatcher.Dispatch(line);
 
-        canvas.Save(args[0]);
-        Console.WriteLine($"Saved to {args[0]}");
+            canvas.Save(outputPath);
+            Console.WriteLine($"Saved to {outputPath}");
+        }
+        finally
+        {
+            foreach (Subscription subscription in logSubscriptions)
+                subscription.Dispose();
+        }
     }
 }

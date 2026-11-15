@@ -7,6 +7,10 @@ public class Shape : IDisposable
 {
     private readonly ListenerList<IShapeListener> _listeners;
 
+    private readonly Signal<Shape, double, double> _moved = new();
+    private readonly Signal<Shape, Color, Color> _colorChanged = new();
+    private readonly Signal<Shape, IShapeGeometry> _geometryChanged = new();
+
     private Color _color;
 
     // TODO: провести аналогию с ptr в C++, разобраться, какой тип владения геометрией
@@ -36,17 +40,26 @@ public class Shape : IDisposable
         get => _color;
         set
         {
+            Color old = _color;
             _color = value;
             _listeners.Notify();
+            _colorChanged.Raise(this, old, value);
         }
     }
 
-    public void Dispose() => _listeners.Dispose();
+    public void Dispose()
+    {
+        _listeners.Dispose();
+        _moved.Dispose();
+        _colorChanged.Dispose();
+        _geometryChanged.Dispose();
+    }
 
     public void Move(double dx, double dy)
     {
         _geometry.Move(dx, dy);
         _listeners.Notify();
+        _moved.Raise(this, dx, dy);
     }
 
     public void Draw(ICanvas canvas)
@@ -57,8 +70,10 @@ public class Shape : IDisposable
 
     public void ReplaceGeometry(IShapeGeometry newGeometry)
     {
+        IShapeGeometry old = _geometry;
         _geometry = newGeometry;
         _listeners.Notify();
+        _geometryChanged.Raise(this, old);
     }
 
     public string GetTypeName() => _geometry.TypeName;
@@ -77,4 +92,8 @@ public class Shape : IDisposable
     public void RemoveListener(IShapeListener listener) => _listeners.Remove(listener);
 
     public Subscription Subscribe(IShapeListener listener) => _listeners.Subscribe(listener);
+
+    internal Subscription SubscribeToMoved(Action<Shape, double, double> handler) => _moved.Connect(handler);
+    internal Subscription SubscribeToColorChanged(Action<Shape, Color, Color> handler) => _colorChanged.Connect(handler);
+    internal Subscription SubscribeToGeometryChanged(Action<Shape, IShapeGeometry> handler) => _geometryChanged.Connect(handler);
 }
