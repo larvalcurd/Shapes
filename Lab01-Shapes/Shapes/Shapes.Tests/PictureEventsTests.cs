@@ -440,6 +440,161 @@ public class PictureEventsTests
     }
 
     [Fact]
+    public void ShapeFromPicture_DirectMove_RaisesPictureMovedEvent()
+    {
+        Picture picture = new();
+        Shape shape = new("sh1", new Color(255, 0, 0), new FakeGeometry());
+        picture.AddShape(shape);
+
+        Shape refShape = picture.GetShape("sh1")!;
+        int calls = 0;
+        Shape? receivedShape = null;
+        double receivedDx = 0;
+        double receivedDy = 0;
+
+        using Subscription sub = picture.SubscribeToShapeMoved((s, dx, dy) =>
+        {
+            calls++;
+            receivedShape = s;
+            receivedDx = dx;
+            receivedDy = dy;
+        });
+
+        refShape.Move(12.0, -3.5);
+
+        Assert.Equal(1, calls);
+        Assert.Same(shape, receivedShape);
+        Assert.Equal(12.0, receivedDx);
+        Assert.Equal(-3.5, receivedDy);
+    }
+
+    [Fact]
+    public void ShapeFromPicture_DirectReplaceGeometry_RaisesPictureGeometryChangedEvent()
+    {
+        Picture picture = new();
+        var oldGeom = new FakeGeometry();
+        var newGeom = new FakeGeometry();
+        Shape shape = new("sh1", new Color(255, 0, 0), oldGeom);
+        picture.AddShape(shape);
+
+        Shape refShape = picture.GetShape("sh1")!;
+        int calls = 0;
+        Shape? receivedShape = null;
+        IShapeGeometry? receivedOld = null;
+
+        using Subscription sub = picture.SubscribeToShapeGeometryChanged((s, oldG) =>
+        {
+            calls++;
+            receivedShape = s;
+            receivedOld = oldG;
+        });
+
+        refShape.ReplaceGeometry(newGeom);
+
+        Assert.Equal(1, calls);
+        Assert.Same(shape, receivedShape);
+        Assert.Same(oldGeom, receivedOld);
+    }
+
+    [Fact]
+    public void ShapeFromPicture_ZeroMove_DoesNotRaisePictureMovedEvent()
+    {
+        Picture picture = new();
+        Shape shape = new("sh1", new Color(255, 0, 0), new FakeGeometry());
+        picture.AddShape(shape);
+
+        int calls = 0;
+        using Subscription sub = picture.SubscribeToShapeMoved((_, _, _) => calls++);
+
+        shape.Move(0, 0);
+
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void ShapeFromPicture_SameColor_DoesNotRaisePictureColorChangedEvent()
+    {
+        Picture picture = new();
+        var red = new Color(255, 0, 0);
+        Shape shape = new("sh1", red, new FakeGeometry());
+        picture.AddShape(shape);
+
+        int calls = 0;
+        using Subscription sub = picture.SubscribeToShapeColorChanged((_, _, _) => calls++);
+
+        shape.Color = red;
+
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void FailedOperation_DuplicateAdd_DoesNotRaiseEvents()
+    {
+        Picture picture = new();
+        Shape shape1 = new("rect1", new Color(255, 0, 0), new FakeGeometry());
+        Shape shape2 = new("rect1", new Color(0, 255, 0), new FakeGeometry());
+
+        picture.AddShape(shape1);
+
+        int addedCalls = 0;
+        using Subscription sub = picture.SubscribeToShapeAdded(_ => addedCalls++);
+
+        Assert.Throws<InvalidOperationException>(() => picture.AddShape(shape2));
+        Assert.Equal(0, addedCalls);
+    }
+
+    [Fact]
+    public void FailedOperation_DeleteNonExistent_DoesNotRaiseEvents()
+    {
+        Picture picture = new();
+        int removedCalls = 0;
+        using Subscription sub = picture.SubscribeToShapeRemoved(_ => removedCalls++);
+
+        Assert.Throws<InvalidOperationException>(() => picture.DeleteShape("missing"));
+        Assert.Equal(0, removedCalls);
+    }
+
+    [Fact]
+    public void Picture_WhenDisposed_MethodsThrowObjectDisposedException()
+    {
+        Picture picture = new();
+        picture.Dispose();
+
+        var shape = new Shape("rect1", new Color(255, 0, 0), new FakeGeometry());
+
+        Assert.Throws<ObjectDisposedException>(() => picture.AddShape(shape));
+        Assert.Throws<ObjectDisposedException>(() => picture.DeleteShape("rect1"));
+        Assert.Throws<ObjectDisposedException>(() => picture.CloneShape("rect1", "rect2"));
+        Assert.Throws<ObjectDisposedException>(() => picture.GetShape("rect1"));
+        Assert.Throws<ObjectDisposedException>(() => picture.GetShapes());
+        Assert.Throws<ObjectDisposedException>(() => picture.MovePicture(1, 1));
+        Assert.Throws<ObjectDisposedException>(() => picture.DrawPicture(new FakeCanvas(new OrderCounter())));
+        Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeAdded(_ => { }));
+        Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeRemoved(_ => { }));
+        Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeMoved((_, _, _) => { }));
+        Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeColorChanged((_, _, _) => { }));
+        Assert.Throws<ObjectDisposedException>(() => picture.SubscribeToShapeGeometryChanged((_, _) => { }));
+    }
+
+    [Fact]
+    public void Picture_NullArguments_ThrowArgumentNullException()
+    {
+        Picture picture = new();
+
+        Assert.Throws<ArgumentNullException>(() => picture.AddShape(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.GetShape(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.DeleteShape(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.CloneShape(null!, "newId"));
+        Assert.Throws<ArgumentNullException>(() => picture.CloneShape("id", null!));
+        Assert.Throws<ArgumentNullException>(() => picture.DrawPicture(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.SubscribeToShapeAdded(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.SubscribeToShapeRemoved(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.SubscribeToShapeMoved(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.SubscribeToShapeColorChanged(null!));
+        Assert.Throws<ArgumentNullException>(() => picture.SubscribeToShapeGeometryChanged(null!));
+    }
+
+    [Fact]
     public void Subscription_NotDisposed_DoesNotRootPicture()
     {
         (WeakReference weak, Subscription sub) = CreateNoCaptureNotDisposed();

@@ -3,11 +3,9 @@ using Shapes.Gfx;
 
 namespace Shapes.Core;
 
-public class Picture : IShapeListener, IDisposable
+public class Picture : IDisposable
 {
     private readonly List<Shape> _shapes = [];
-
-    private readonly ListenerList<IPictureListener> _listeners;
 
     private readonly Signal<Shape> _shapeAdded = new();
     private readonly Signal<Shape> _shapeRemoved = new();
@@ -19,73 +17,39 @@ public class Picture : IShapeListener, IDisposable
 
     private bool _disposed;
 
-    public Subscription Subscribe(IPictureListener listener)
-    {
-        return _listeners.Subscribe(listener);
-    }
-
     public Subscription SubscribeToShapeAdded(Action<Shape> handler)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
         return _shapeAdded.Connect(handler);
     }
 
     public Subscription SubscribeToShapeRemoved(Action<Shape> handler)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
         return _shapeRemoved.Connect(handler);
     }
 
     public Subscription SubscribeToShapeMoved(Action<Shape, double, double> handler)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
         return _shapeMoved.Connect(handler);
     }
 
     public Subscription SubscribeToShapeColorChanged(Action<Shape, Color, Color> handler)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
         return _shapeColorChanged.Connect(handler);
     }
 
     public Subscription SubscribeToShapeGeometryChanged(Action<Shape, IShapeGeometry> handler)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(handler);
         return _shapeGeometryChanged.Connect(handler);
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-
-        _disposed = true;
-
-        foreach (List<Subscription> subs in _shapeSubs.Values)
-        {
-            foreach (Subscription sub in subs)
-            {
-                sub.Dispose();
-            }
-        }
-        _shapeSubs.Clear();
-
-        foreach (Shape shape in _shapes) shape.RemoveListener(this);
-        _shapes.Clear();
-
-        _listeners.Dispose();
-
-        _shapeAdded.Dispose();
-        _shapeRemoved.Dispose();
-        _shapeMoved.Dispose();
-        _shapeColorChanged.Dispose();
-        _shapeGeometryChanged.Dispose();
-    }
-
-    public Picture()
-    {
-        _listeners = new ListenerList<IPictureListener>(
-            listener => listener.OnPictureChanged(this)
-        );
     }
 
     public void AddShape(Shape shape)
@@ -118,24 +82,25 @@ public class Picture : IShapeListener, IDisposable
 
         _shapeSubs[shape.Id] = subs;
         _shapes.Add(shape);
-        shape.AddListener(this);
 
         _shapeAdded.Raise(shape);
-        _listeners.Notify();
     }
 
     public Shape? GetShape(string id)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(id);
         return _shapes.FirstOrDefault(shape => shape.Id == id);
     }
 
     public void DeleteShape(string id)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(id);
 
         Shape? shape = GetShape(id) ?? throw new InvalidOperationException(
-                $"Shape with id '{id}' does not exist."
-            );
+            $"Shape with id '{id}' does not exist."
+        );
 
         if (_shapeSubs.Remove(id, out List<Subscription>? subs))
         {
@@ -145,21 +110,20 @@ public class Picture : IShapeListener, IDisposable
             }
         }
 
-        shape.RemoveListener(this);
         _shapes.Remove(shape);
 
-
         _shapeRemoved.Raise(shape);
-        _listeners.Notify();
     }
 
     public void CloneShape(string id, string newId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(newId);
 
         Shape? shape = GetShape(id) ?? throw new InvalidOperationException(
-                $"Shape with id '{id}' does not exist."
-            );
+            $"Shape with id '{id}' does not exist."
+        );
 
         Shape newShape = shape.Clone(newId);
 
@@ -168,6 +132,7 @@ public class Picture : IShapeListener, IDisposable
 
     public IReadOnlyList<Shape> GetShapes()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         return [.. _shapes];
     }
 
@@ -184,6 +149,7 @@ public class Picture : IShapeListener, IDisposable
     public void DrawPicture(ICanvas canvas)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(canvas);
 
         foreach (Shape shape in _shapes)
         {
@@ -191,18 +157,26 @@ public class Picture : IShapeListener, IDisposable
         }
     }
 
-    public void AddListener(IPictureListener listener)
+    public void Dispose()
     {
-        _listeners.Add(listener);
-    }
+        if (_disposed) return;
 
-    public void RemoveListener(IPictureListener listener)
-    {
-        _listeners.Remove(listener);
-    }
+        _disposed = true;
 
-    public void OnShapeChanged(Shape shape)
-    {
-        _listeners.Notify();
+        foreach (List<Subscription> subs in _shapeSubs.Values)
+        {
+            foreach (Subscription sub in subs)
+            {
+                sub.Dispose();
+            }
+        }
+        _shapeSubs.Clear();
+        _shapes.Clear();
+
+        _shapeAdded.Dispose();
+        _shapeRemoved.Dispose();
+        _shapeMoved.Dispose();
+        _shapeColorChanged.Dispose();
+        _shapeGeometryChanged.Dispose();
     }
 }

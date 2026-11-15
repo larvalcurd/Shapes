@@ -1,151 +1,175 @@
-﻿using Shapes.Gfx;
-using Shapes.Core;
-using Shapes.Tests.Mocks;
 using Shapes.Core.Listeners;
 
 namespace Shapes.Tests;
-
-public class ActionableListener : IPictureListener
-{
-    public int CallCount { get; private set; } = 0;
-    public Action<Picture>? OnNotified { get; set; }
-
-    public void OnPictureChanged(Picture picture)
-    {
-        CallCount++;
-        OnNotified?.Invoke(picture);
-    }
-}
 
 public class ListenerListTests
 {
     [Fact]
     public void Listener_RemovesAnother_SecondDoesNotGetNotified()
     {
-        var picture = new Picture();
-        var a = new ActionableListener();
-        var b = new ActionableListener();
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        int bCalls = 0;
+        Subscription? subB = null;
 
-        picture.AddListener(a);
-        picture.AddListener(b);
+        using Subscription subA = list.Subscribe(_ =>
+        {
+            aCalls++;
+            subB?.Dispose();
+        });
+        subB = list.Subscribe(_ => bCalls++);
 
-        a.OnNotified = p => p.RemoveListener(b);
+        list.Notify(h => h("event"));
 
-        var shape = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
-
-        picture.AddShape(shape);
-
-        Assert.Equal(1, a.CallCount);
-        Assert.Equal(0, b.CallCount);
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
     }
 
     [Fact]
     public void Listener_RemovesOne_OthersStillNotified()
     {
-        var picture = new Picture();
-        var a = new ActionableListener();
-        var b = new ActionableListener();
-        var c = new ActionableListener();
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        int bCalls = 0;
+        int cCalls = 0;
+        Subscription? subB = null;
 
-        picture.AddListener(a);
-        picture.AddListener(b);
-        picture.AddListener(c);
+        using Subscription subA = list.Subscribe(_ =>
+        {
+            aCalls++;
+            subB?.Dispose();
+        });
+        subB = list.Subscribe(_ => bCalls++);
+        using Subscription subC = list.Subscribe(_ => cCalls++);
 
-        a.OnNotified = p => p.RemoveListener(b);
+        list.Notify(h => h("event"));
 
-        var shape = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
-
-        picture.AddShape(shape);
-
-        Assert.Equal(1, a.CallCount);
-        Assert.Equal(0, b.CallCount);
-        Assert.Equal(1, c.CallCount);
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
+        Assert.Equal(1, cCalls);
     }
 
     [Fact]
     public void Listener_AddsNew_NewDoesNotGetCurrent()
     {
-        var picture = new Picture();
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        int bCalls = 0;
+        Subscription? subB = null;
 
-        var a = new ActionableListener();
-        var b = new ActionableListener();
-
-        picture.AddListener(a);
-
-        bool added = false;
-
-        a.OnNotified = p =>
+        using Subscription subA = list.Subscribe(_ =>
         {
-            if (added) return;
-            p.AddListener(b);
-            added = true;
-        };
+            aCalls++;
+            if (aCalls == 1)
+                subB = list.Subscribe(_ => bCalls++);
+        });
 
-        var shape1 = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
+        list.Notify(h => h("first"));
 
-        picture.AddShape(shape1);
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
 
+        list.Notify(h => h("second"));
 
-        Assert.Equal(1, a.CallCount);
-        Assert.Equal(0, b.CallCount);
+        Assert.Equal(2, aCalls);
+        Assert.Equal(1, bCalls);
 
-        var shape2 = new Shape("sh2", new Color(0, 255, 0), new FakeGeometry());
-
-        picture.AddShape(shape2);
-
-        Assert.Equal(2, a.CallCount);
-        Assert.Equal(1, b.CallCount);
+        subB?.Dispose();
     }
 
     [Fact]
     public void Listener_RemovedThenReadded_DoesNotGetCurrent()
     {
-        var picture = new Picture();
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        int bCalls = 0;
+        Subscription? subB = null;
+        Action<string> handlerB = _ => bCalls++;
 
-        var a = new ActionableListener();
-        var b = new ActionableListener();
-
-        picture.AddListener(a);
-        picture.AddListener(b);
-
-        a.OnNotified = p =>
+        using Subscription subA = list.Subscribe(_ =>
         {
-            p.RemoveListener(b);
-            p.AddListener(b);
-        };
+            aCalls++;
+            if (aCalls == 1)
+            {
+                subB!.Dispose();
+                subB = list.Subscribe(handlerB);
+            }
+        });
+        subB = list.Subscribe(handlerB);
 
-        var shape1 = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
+        list.Notify(h => h("first"));
 
-        picture.AddShape(shape1);
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
 
-        Assert.Equal(1, a.CallCount);
-        Assert.Equal(0, b.CallCount);
+        list.Notify(h => h("second"));
 
-        a.OnNotified = null;
+        Assert.Equal(2, aCalls);
+        Assert.Equal(1, bCalls);
 
-        var shape2 = new Shape("sh2", new Color(0, 255, 0), new FakeGeometry());
-
-        picture.AddShape(shape2);
-
-        Assert.Equal(2, a.CallCount);
-        Assert.Equal(1, b.CallCount);
+        subB?.Dispose();
     }
 
     [Fact]
     public void SelfRemoving_NoDoubleCall()
     {
-        var picture = new Picture();
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        Subscription? subA = null;
 
-        var a = new ActionableListener();
+        subA = list.Subscribe(_ =>
+        {
+            aCalls++;
+            subA!.Dispose();
+        });
 
-        picture.AddListener(a);
+        list.Notify(h => h("event"));
+        Assert.Equal(1, aCalls);
 
-        a.OnNotified = p => p.RemoveListener(a);
+        list.Notify(h => h("event"));
+        Assert.Equal(1, aCalls);
+    }
 
-        var shape = new Shape("sh1", new Color(255, 0, 0), new FakeGeometry());
+    [Fact]
+    public void Dispose_DuringNotification_StopsDispatch()
+    {
+        var list = new ListenerList<Action<string>>();
+        int aCalls = 0;
+        int bCalls = 0;
 
-        picture.AddShape(shape);
+        using var subA = list.Subscribe(_ =>
+        {
+            aCalls++;
+            list.Dispose();
+        });
+        using var subB = list.Subscribe(_ => bCalls++);
 
-        Assert.Equal(1, a.CallCount);
+        list.Notify(h => h("event"));
+
+        Assert.Equal(1, aCalls);
+        Assert.Equal(0, bCalls);
+    }
+
+    [Fact]
+    public void Subscribe_WhenDisposed_ThrowsObjectDisposedException()
+    {
+        var list = new ListenerList<Action<string>>();
+        list.Dispose();
+
+        Assert.Throws<ObjectDisposedException>(() => list.Subscribe(_ => { }));
+    }
+
+    [Fact]
+    public void Subscribe_NullListener_ThrowsArgumentNullException()
+    {
+        var list = new ListenerList<Action<string>>();
+        Assert.Throws<ArgumentNullException>(() => list.Subscribe(null!));
+    }
+
+    [Fact]
+    public void Notify_NullAction_ThrowsArgumentNullException()
+    {
+        var list = new ListenerList<Action<string>>();
+        Assert.Throws<ArgumentNullException>(() => list.Notify(null!));
     }
 }
