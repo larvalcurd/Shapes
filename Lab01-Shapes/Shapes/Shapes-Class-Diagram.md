@@ -91,7 +91,7 @@ classDiagram
 
 В Задании 5 собственная инфраструктура событий (`Signal<T>`, `ListenerList<T>`, `Subscription`) была заменена на промышленную библиотеку **System.Reactive (Rx.NET)**:
 1. **`Shape` (Subject / Signal Emitter):** Содержит три экземпляра `Subject<TEvent>`: `_moved`, `_colorChanged`, `_geometryChanged`. Предоставляет свойства `IObservable<...>` и методы подписки `SubscribeTo...`, возвращающие стандартный `IDisposable`.
-2. **`Picture` (Observer & Signal Emitter):** 
+2. **`Picture` (Observer & Signal Emitter):**
    - **Observer для `Shape`:** При `AddShape` подписывается на потоки событий фигуры (`shape.Moved`, `shape.ColorChanged`, `shape.GeometryChanged`), сохраняя токены `IDisposable` в `_shapeSubs`. При изменении фигуры `Picture` ретранслирует события в собственные `Subject`. При `DeleteShape` подписки уничтожаются.
    - **Subject для внешних подписчиков:** Предоставляет 5 раздельных потоков (`IObservable`) и удобные точки подключения `SubscribeToShape...`.
 3. **`PictureLogger` (Slot / Handler):** Предоставляет методы-слоты (`OnShapeAdded`, `OnShapeMoved` и т.д.), подключаемые в качестве обработчиков `Action<TEvent>`.
